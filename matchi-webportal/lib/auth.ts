@@ -42,7 +42,11 @@ export function verifySessionToken(token: string | undefined | null): boolean {
 
 export function checkAdminCredentials(username: string, password: string): boolean {
   const expectedUsername = process.env.ADMIN_USERNAME || "admin";
-  return username === expectedUsername && password === getAdminSecret();
+  if (username !== expectedUsername) return false;
+  const storedHash = process.env.ADMIN_PASSWORD_HASH;
+  if (storedHash) return verifyPassword(password, storedHash);
+  // Fallback for local/dev use when only a plaintext password is configured.
+  return password === getAdminSecret();
 }
 
 export const ADMIN_COOKIE_NAME = COOKIE_NAME;
