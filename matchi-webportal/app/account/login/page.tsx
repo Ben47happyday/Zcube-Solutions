@@ -2,9 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import Link from "next/link";
 import { withBasePath } from "@/lib/basePath";
 
-export default function AdminLoginPage() {
+export default function AccountLoginPage() {
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -14,30 +16,41 @@ export default function AdminLoginPage() {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
-    const res = await fetch(withBasePath("/api/admin/login"), {
+    const res = await fetch(withBasePath("/api/account/login"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ email, password }),
     });
     if (res.ok) {
-      router.push("/admin");
+      router.push("/account");
       router.refresh();
     } else {
-      setError("Incorrect password.");
+      const data = await res.json().catch(() => ({}));
+      setError(data.error || "Incorrect email or password.");
       setSubmitting(false);
     }
   }
 
   return (
     <div className="mx-auto max-w-sm px-4 py-24">
-      <h1 className="text-xl font-semibold mb-6 text-center">Admin Login</h1>
+      <h1 className="text-xl font-semibold mb-6 text-center">Log In</h1>
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
         <input
+          type="email"
+          placeholder="Email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          className="border border-neutral-300 rounded-md px-3 py-2 text-sm"
+          autoComplete="email"
+          required
+        />
+        <input
           type="password"
-          placeholder="Admin password"
+          placeholder="Password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           className="border border-neutral-300 rounded-md px-3 py-2 text-sm"
+          autoComplete="current-password"
           required
         />
         {error && <p className="text-red-600 text-sm">{error}</p>}
@@ -49,6 +62,12 @@ export default function AdminLoginPage() {
           {submitting ? "Checking..." : "Log in"}
         </button>
       </form>
+      <p className="text-sm text-neutral-500 text-center mt-4">
+        No account?{" "}
+        <Link href="/account/register" className="underline text-neutral-700">
+          Create one
+        </Link>
+      </p>
     </div>
   );
 }

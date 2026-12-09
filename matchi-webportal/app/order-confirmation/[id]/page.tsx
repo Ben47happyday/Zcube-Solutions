@@ -19,6 +19,12 @@ export default async function OrderConfirmationPage({
       <h1 className="text-2xl font-bold mb-2">Order Placed!</h1>
       <p className="text-neutral-500 mb-8">
         Order #{order.id} has been received. We&rsquo;ll be in touch shortly.
+        {order.delivery_estimate && (
+          <>
+            {" "}
+            Estimated delivery: {new Date(order.delivery_estimate).toLocaleDateString()}.
+          </>
+        )}
       </p>
 
       <div className="text-left border border-neutral-200 rounded-lg p-5 bg-white">

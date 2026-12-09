@@ -24,6 +24,9 @@ export default function SiteHeader() {
               </span>
             )}
           </Link>
+          <Link href="/account" className="hover:text-neutral-600">
+            My Account
+          </Link>
         </nav>
       </div>
     </header>

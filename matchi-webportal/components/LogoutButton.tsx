@@ -3,12 +3,18 @@
 import { useRouter } from "next/navigation";
 import { withBasePath } from "@/lib/basePath";
 
-export default function LogoutButton() {
+export default function LogoutButton({
+  logoutUrl = "/api/admin/logout",
+  redirectUrl = "/adminportal/login",
+}: {
+  logoutUrl?: string;
+  redirectUrl?: string;
+}) {
   const router = useRouter();
 
   async function handleLogout() {
-    await fetch(withBasePath("/api/admin/logout"), { method: "POST" });
-    router.push("/admin/login");
+    await fetch(withBasePath(logoutUrl), { method: "POST" });
+    router.push(redirectUrl);
     router.refresh();
   }
 

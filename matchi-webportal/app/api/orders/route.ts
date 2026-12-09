@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createOrder, listOrders, getOrderItems, type OrderInput } from "@/lib/db";
-import { sendOrderNotification } from "@/lib/mailer";
+import { sendOrderNotification, sendCustomerOrderConfirmation } from "@/lib/mailer";
 import { getProductBySku } from "@/lib/products";
 import { cookies } from "next/headers";
-import { verifySessionToken, ADMIN_COOKIE_NAME } from "@/lib/auth";
+import {
+  verifySessionToken,
+  ADMIN_COOKIE_NAME,
+  verifyUserSessionToken,
+  USER_COOKIE_NAME,
+} from "@/lib/auth";
 
 type CartLineInput = {
   sku: string;
@@ -57,6 +62,9 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  const cookieStore = await cookies();
+  const userId = verifyUserSessionToken(cookieStore.get(USER_COOKIE_NAME)?.value) ?? undefined;
+
   const orderInput: OrderInput = {
     companyName,
     contactName,
@@ -65,15 +73,20 @@ export async function POST(req: NextRequest) {
     address,
     notes,
     items,
+    userId,
   };
 
-  const { id, total } = await createOrder(orderInput);
+  const { id, total, deliveryEstimate } = await createOrder(orderInput);
 
-  const emailResult = await sendOrderNotification(id, total, orderInput);
+  const [emailResult] = await Promise.all([
+    sendOrderNotification(id, total, orderInput),
+    sendCustomerOrderConfirmation(id, total, deliveryEstimate, orderInput),
+  ]);
 
   return NextResponse.json({
     orderId: id,
     total,
+    deliveryEstimate,
     emailSent: emailResult.sent,
     emailReason: emailResult.reason,
   });

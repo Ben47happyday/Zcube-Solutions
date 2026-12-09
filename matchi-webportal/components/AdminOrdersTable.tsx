@@ -1,10 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import type { OrderItemRecord, OrderRecord } from "@/lib/db";
+import type { OrderItemRecord, OrderRecord, InvoiceRecord } from "@/lib/db";
 import { withBasePath } from "@/lib/basePath";
 
-type OrderWithItems = OrderRecord & { items: OrderItemRecord[] };
+type OrderWithItems = OrderRecord & {
+  items: OrderItemRecord[];
+  invoice: InvoiceRecord | null;
+};
 
 const STATUS_OPTIONS = ["new", "confirmed", "shipped", "cancelled"];
 
@@ -32,6 +35,16 @@ export default function AdminOrdersTable({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
     });
+  }
+
+  function setInvoice(orderId: number, invoice: InvoiceRecord) {
+    setLocalOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? { ...o, invoice, total: invoice.total, discount_percent: invoice.discount_percent, discount_amount: invoice.discount_amount }
+          : o
+      )
+    );
   }
 
   if (localOrders.length === 0) {
@@ -67,6 +80,11 @@ export default function AdminOrdersTable({
                 <span className="font-medium text-sm">
                   ${order.total.toFixed(2)}
                 </span>
+                {order.invoice && (
+                  <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-purple-100 text-purple-700">
+                    invoiced
+                  </span>
+                )}
                 <span
                   className={`text-xs px-2 py-0.5 rounded-full font-medium ${
                     STATUS_COLORS[order.status] || "bg-neutral-100"
@@ -91,6 +109,11 @@ export default function AdminOrdersTable({
                       Delivery Address
                     </div>
                     <div>{order.address || "—"}</div>
+                    {order.delivery_estimate && (
+                      <div className="text-neutral-500 text-xs mt-1">
+                        Est. delivery: {new Date(order.delivery_estimate).toLocaleDateString()}
+                      </div>
+                    )}
                   </div>
                 </div>
                 {order.notes && (
@@ -127,7 +150,7 @@ export default function AdminOrdersTable({
                   </tbody>
                 </table>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 mb-4">
                   <span className="text-xs text-neutral-400">Status:</span>
                   {STATUS_OPTIONS.map((status) => (
                     <button
@@ -143,11 +166,98 @@ export default function AdminOrdersTable({
                     </button>
                   ))}
                 </div>
+
+                <InvoiceForm order={order} onInvoiced={(invoice) => setInvoice(order.id, invoice)} />
               </div>
             )}
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function InvoiceForm({
+  order,
+  onInvoiced,
+}: {
+  order: OrderWithItems;
+  onInvoiced: (invoice: InvoiceRecord) => void;
+}) {
+  const [discountPercent, setDiscountPercent] = useState("");
+  const [discountAmount, setDiscountAmount] = useState("");
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+
+  async function handleSend() {
+    setSending(true);
+    setResult(null);
+    try {
+      const res = await fetch(withBasePath(`/api/orders/${order.id}/invoice`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          discountPercent: Number(discountPercent) || 0,
+          discountAmount: Number(discountAmount) || 0,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setResult(data.error || "Failed to send invoice.");
+        return;
+      }
+      onInvoiced(data.invoice);
+      setResult(
+        data.emailSent
+          ? `Invoice sent to ${order.email}.`
+          : `Invoice recorded but email failed to send: ${data.emailReason || "unknown error"}`
+      );
+    } catch {
+      setResult("Network error. Please try again.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="border-t border-neutral-200 pt-3">
+      <div className="text-xs text-neutral-400 mb-2">
+        Send invoice ({order.invoice ? "re-send" : "first send"}) — subtotal $
+        {(order.subtotal ?? order.total).toFixed(2)}
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <div>
+          <label className="block text-xs text-neutral-500 mb-1">Discount %</label>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            value={discountPercent}
+            onChange={(e) => setDiscountPercent(e.target.value)}
+            className="w-24 border border-neutral-300 rounded-md px-2 py-1.5 text-sm"
+            placeholder="0"
+          />
+        </div>
+        <div>
+          <label className="block text-xs text-neutral-500 mb-1">Discount $</label>
+          <input
+            type="number"
+            min={0}
+            value={discountAmount}
+            onChange={(e) => setDiscountAmount(e.target.value)}
+            className="w-24 border border-neutral-300 rounded-md px-2 py-1.5 text-sm"
+            placeholder="0"
+          />
+        </div>
+        <button
+          onClick={handleSend}
+          disabled={sending}
+          className="bg-neutral-900 text-white px-4 py-2 rounded-md text-sm font-medium disabled:opacity-50"
+        >
+          {sending ? "Sending..." : "Send Invoice"}
+        </button>
+      </div>
+      {result && <p className="text-xs text-neutral-600 mt-2">{result}</p>}
     </div>
   );
 }

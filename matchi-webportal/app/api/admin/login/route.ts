@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkPassword, makeSessionToken, ADMIN_COOKIE_NAME } from "@/lib/auth";
+import { checkAdminCredentials, makeSessionToken, ADMIN_COOKIE_NAME } from "@/lib/auth";
 import { BASE_PATH } from "@/lib/basePath";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
+  const username = String(body.username || "");
   const password = String(body.password || "");
 
-  if (!checkPassword(password)) {
-    return NextResponse.json({ error: "Incorrect password" }, { status: 401 });
+  if (!checkAdminCredentials(username, password)) {
+    return NextResponse.json({ error: "Incorrect username or password" }, { status: 401 });
   }
 
   const token = makeSessionToken();
