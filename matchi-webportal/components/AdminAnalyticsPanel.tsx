@@ -3,10 +3,11 @@ import type { AnalyticsSummary } from "@/lib/db";
 export default function AdminAnalyticsPanel({ summary }: { summary: AnalyticsSummary }) {
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid sm:grid-cols-3 gap-4">
+      <div className="grid sm:grid-cols-4 gap-4">
         <StatCard label="Page views (30d)" value={summary.totalViews} />
         <StatCard label="Orders (30d)" value={summary.totalOrders} />
         <StatCard label="Revenue (30d)" value={`$${summary.totalRevenue.toFixed(2)}`} />
+        <StatCard label="Actual revenue (30d)" value={`$${summary.actualRevenue.toFixed(2)}`} />
       </div>
 
       <div className="grid sm:grid-cols-2 gap-6">

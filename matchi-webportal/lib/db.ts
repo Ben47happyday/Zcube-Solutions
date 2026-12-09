@@ -378,6 +378,7 @@ export type AnalyticsSummary = {
   topOrderedProducts: { sku: string; product_name: string; quantity: number }[];
   totalOrders: number;
   totalRevenue: number;
+  actualRevenue: number;
 };
 
 export async function getAnalyticsSummary(sinceDays = 30): Promise<AnalyticsSummary> {
@@ -411,7 +412,9 @@ export async function getAnalyticsSummary(sinceDays = 30): Promise<AnalyticsSumm
     [since]
   );
   const orderTotalsResult = await pool.query(
-    `SELECT count(*)::int AS total_orders, coalesce(sum(total), 0) AS total_revenue
+    `SELECT count(*)::int AS total_orders,
+            coalesce(sum(total), 0) AS total_revenue,
+            coalesce(sum(total) FILTER (WHERE status <> 'cancelled'), 0) AS actual_revenue
      FROM ${SCHEMA}.orders WHERE created_at >= $1`,
     [since]
   );
@@ -424,5 +427,6 @@ export async function getAnalyticsSummary(sinceDays = 30): Promise<AnalyticsSumm
     topOrderedProducts: topOrderedProductsResult.rows,
     totalOrders: orderTotalsResult.rows[0]?.total_orders ?? 0,
     totalRevenue: Number(orderTotalsResult.rows[0]?.total_revenue ?? 0),
+    actualRevenue: Number(orderTotalsResult.rows[0]?.actual_revenue ?? 0),
   };
 }
