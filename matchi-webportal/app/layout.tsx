@@ -16,8 +16,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "HEYMAT Wholesale Ordering",
-  description: "HEYMAT B2B ondemand product ordering",
+  title: "Matchi Homeware Wholesale Ordering",
+  description: "Matchi Homeware B2B ondemand product ordering",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

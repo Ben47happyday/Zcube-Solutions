@@ -1,4 +1,21 @@
 import type { OrderInput, OrderRecord, OrderItemRecord, InvoiceRecord } from "@/lib/db";
+import { getProductBySku } from "@/lib/products";
+
+// Email clients fetch images directly, so the logo needs an absolute URL
+// (unlike in-app usage, which can rely on next/image + basePath).
+const SITE_URL = (process.env.SITE_URL || "https://www.zcube.com.au/solutions/matchihomeware").replace(/\/$/, "");
+const LOGO_URL = `${SITE_URL}/matchi-homeware-logo.png`;
+
+const BUSINESS_LEGAL_NAME = process.env.BUSINESS_LEGAL_NAME || "Matchi Homeware";
+const BUSINESS_ABN = process.env.BUSINESS_ABN || "";
+const BUSINESS_PHONE = process.env.BUSINESS_PHONE || "";
+const BUSINESS_BANK_NAME = process.env.BUSINESS_BANK_NAME || "";
+const BUSINESS_BSB = process.env.BUSINESS_BSB || "";
+const BUSINESS_ACCOUNT_NUMBER = process.env.BUSINESS_ACCOUNT_NUMBER || "";
+const BUSINESS_ACCOUNT_NAME = process.env.BUSINESS_ACCOUNT_NAME || BUSINESS_LEGAL_NAME;
+// No GST/tax concept exists elsewhere in the app yet; defaults to 0 so the
+// displayed Balance Due still matches the stored invoice.total exactly.
+const TAX_RATE_PERCENT = Number(process.env.BUSINESS_TAX_RATE_PERCENT) || 0;
 
 // Sends via Microsoft Graph's sendMail API (app-only OAuth2 client
 // credentials) from an Azure AD app registration with Mail.Send permission
@@ -195,50 +212,131 @@ export async function sendInvoiceEmail(
   items: OrderItemRecord[],
   invoice: InvoiceRecord
 ): Promise<{ sent: boolean; reason?: string }> {
+  const invoiceNumber = `INV-${String(invoice.id).padStart(5, "0")}`;
+  const invoiceDate = new Date(invoice.created_at).toLocaleDateString("en-AU", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+
   const itemRows = items
-    .map(
-      (item) =>
-        `<tr>
+    .map((item) => {
+      const sizeCm = getProductBySku(item.sku)?.sizeCm ?? "";
+      return `<tr>
+          <td style="padding:6px 10px;border:1px solid #ddd;">${item.sku}</td>
           <td style="padding:6px 10px;border:1px solid #ddd;">${item.product_name}</td>
-          <td style="padding:6px 10px;border:1px solid #ddd;text-align:right;">${item.quantity}</td>
+          <td style="padding:6px 10px;border:1px solid #ddd;">${sizeCm}</td>
           <td style="padding:6px 10px;border:1px solid #ddd;text-align:right;">${formatCurrency(item.unit_price)}</td>
+          <td style="padding:6px 10px;border:1px solid #ddd;text-align:right;">${item.quantity}</td>
           <td style="padding:6px 10px;border:1px solid #ddd;text-align:right;">${formatCurrency(item.line_total)}</td>
-        </tr>`
-    )
+        </tr>`;
+    })
     .join("");
 
-  const discountRow =
-    invoice.discount_amount > 0
-      ? `<tr>
-          <td colspan="3" style="padding:6px 10px;text-align:right;">Discount${
-            invoice.discount_percent > 0 ? ` (${invoice.discount_percent}%)` : ""
-          }</td>
-          <td style="padding:6px 10px;text-align:right;">-${formatCurrency(invoice.discount_amount)}</td>
-        </tr>`
+  // Stubbed at zero until the app has real credit/tax/shipping concepts —
+  // kept visible on the invoice to match the requested layout, and chosen
+  // so Balance Due still equals the stored invoice.total exactly.
+  const credit = 0;
+  const subtotalLessDiscount = invoice.subtotal - invoice.discount_amount;
+  const totalTax = (subtotalLessDiscount * TAX_RATE_PERCENT) / 100;
+  const shipping = 0;
+  const balanceDue = subtotalLessDiscount + totalTax + shipping - credit;
+
+  const legalInfoLine = [
+    BUSINESS_ABN ? `ABN ${BUSINESS_ABN}` : null,
+    BUSINESS_PHONE || null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const paymentBlock =
+    BUSINESS_BSB && BUSINESS_ACCOUNT_NUMBER
+      ? `<div style="margin-top:24px;padding:12px 16px;background:#f4f4f4;border-radius:6px;">
+          <p style="margin:0 0 4px;font-weight:bold;">Payment Instructions (Bank Transfer)</p>
+          <p style="margin:0;color:#333;">
+            ${BUSINESS_BANK_NAME ? `Bank: ${BUSINESS_BANK_NAME}<br/>` : ""}
+            Account name: ${BUSINESS_ACCOUNT_NAME}<br/>
+            BSB: ${BUSINESS_BSB}<br/>
+            Account number: ${BUSINESS_ACCOUNT_NUMBER}<br/>
+            Reference: ${invoiceNumber}
+          </p>
+        </div>`
       : "";
 
   const html = `
-    <div style="font-family: Arial, sans-serif; max-width: 640px;">
-      <h2 style="margin-bottom:4px;">Invoice for Order #${order.id}</h2>
-      <p style="color:#555;margin-top:0;">${order.company_name} · ${order.contact_name}</p>
+    <div style="font-family: Arial, sans-serif; max-width: 680px;">
+      <table style="width:100%;border-collapse:collapse;margin-bottom:16px;">
+        <tr>
+          <td style="vertical-align:top;">
+            <img src="${LOGO_URL}" alt="${BUSINESS_LEGAL_NAME}" height="48" style="height:48px;width:auto;" />
+            <p style="margin:8px 0 0;color:#555;font-size:13px;">
+              ${BUSINESS_LEGAL_NAME}${legalInfoLine ? `<br/>${legalInfoLine}` : ""}
+            </p>
+          </td>
+          <td style="vertical-align:top;text-align:right;">
+            <h2 style="margin:0;">INVOICE</h2>
+            <p style="margin:4px 0 0;color:#555;font-size:13px;">
+              Date: ${invoiceDate}<br/>
+              Invoice #: ${invoiceNumber}<br/>
+              Order #: ${order.id}
+            </p>
+          </td>
+        </tr>
+      </table>
+
+      <table style="width:100%;border-collapse:collapse;margin-bottom:16px;">
+        <tr>
+          <td style="vertical-align:top;width:50%;padding-right:12px;">
+            <p style="margin:0 0 4px;font-weight:bold;font-size:12px;color:#888;">BILL TO</p>
+            <p style="margin:0;font-size:14px;">
+              ${order.company_name}<br/>
+              ${order.contact_name}<br/>
+              ${order.email}${order.phone ? `<br/>${order.phone}` : ""}
+            </p>
+          </td>
+          <td style="vertical-align:top;width:50%;">
+            <p style="margin:0 0 4px;font-weight:bold;font-size:12px;color:#888;">SHIP TO</p>
+            <p style="margin:0;font-size:14px;">
+              ${order.company_name}<br/>
+              ${order.address ? order.address.replace(/\n/g, "<br/>") : "—"}
+            </p>
+          </td>
+        </tr>
+      </table>
+
       <table style="border-collapse:collapse;width:100%;">
         <thead>
           <tr style="background:#f4f4f4;">
-            <th style="padding:6px 10px;border:1px solid #ddd;text-align:left;">Product</th>
-            <th style="padding:6px 10px;border:1px solid #ddd;text-align:right;">Qty</th>
-            <th style="padding:6px 10px;border:1px solid #ddd;text-align:right;">Unit Price</th>
-            <th style="padding:6px 10px;border:1px solid #ddd;text-align:right;">Line Total</th>
+            <th style="padding:6px 10px;border:1px solid #ddd;text-align:left;">SKU</th>
+            <th style="padding:6px 10px;border:1px solid #ddd;text-align:left;">Product Name</th>
+            <th style="padding:6px 10px;border:1px solid #ddd;text-align:left;">Size</th>
+            <th style="padding:6px 10px;border:1px solid #ddd;text-align:right;">Price</th>
+            <th style="padding:6px 10px;border:1px solid #ddd;text-align:right;">Order Units</th>
+            <th style="padding:6px 10px;border:1px solid #ddd;text-align:right;">Total Price</th>
           </tr>
         </thead>
-        <tbody>
-          ${itemRows}
-          <tr><td colspan="3" style="padding:6px 10px;text-align:right;">Subtotal</td><td style="padding:6px 10px;text-align:right;">${formatCurrency(invoice.subtotal)}</td></tr>
-          ${discountRow}
-        </tbody>
+        <tbody>${itemRows}</tbody>
       </table>
-      <p style="text-align:right;font-size:18px;margin-top:10px;"><strong>Amount Due: ${formatCurrency(invoice.total)}</strong></p>
+
+      <table style="width:100%;border-collapse:collapse;margin-top:12px;">
+        <tr><td></td><td style="width:260px;font-size:14px;">
+          <table style="width:100%;border-collapse:collapse;">
+            <tr><td style="padding:3px 0;color:#555;">SUBTOTAL</td><td style="padding:3px 0;text-align:right;">${formatCurrency(invoice.subtotal)}</td></tr>
+            <tr><td style="padding:3px 0;color:#555;">DISCOUNT %</td><td style="padding:3px 0;text-align:right;">${invoice.discount_percent}%</td></tr>
+            <tr><td style="padding:3px 0;color:#555;">SAVE AMOUNT</td><td style="padding:3px 0;text-align:right;">-${formatCurrency(invoice.discount_amount)}</td></tr>
+            <tr><td style="padding:3px 0;color:#555;">SUBTOTAL LESS DISCOUNT</td><td style="padding:3px 0;text-align:right;">${formatCurrency(subtotalLessDiscount)}</td></tr>
+            <tr><td style="padding:3px 0;color:#555;">CREDIT</td><td style="padding:3px 0;text-align:right;">-${formatCurrency(credit)}</td></tr>
+            <tr><td style="padding:3px 0;color:#555;">TAX RATE</td><td style="padding:3px 0;text-align:right;">${TAX_RATE_PERCENT}%</td></tr>
+            <tr><td style="padding:3px 0;color:#555;">TOTAL TAX</td><td style="padding:3px 0;text-align:right;">${formatCurrency(totalTax)}</td></tr>
+            <tr><td style="padding:3px 0;color:#555;">SHIPPING/HANDLING</td><td style="padding:3px 0;text-align:right;">${formatCurrency(shipping)}</td></tr>
+            <tr><td style="padding:8px 0 0;font-weight:bold;border-top:1px solid #ccc;">Balance Due</td><td style="padding:8px 0 0;text-align:right;font-weight:bold;border-top:1px solid #ccc;">${formatCurrency(balanceDue)}</td></tr>
+          </table>
+        </td></tr>
+      </table>
+
+      ${paymentBlock}
     </div>
   `;
 
-  return sendMail(invoice.sent_to, `Invoice for Order #${order.id} — ${formatCurrency(invoice.total)}`, html);
+  return sendMail(invoice.sent_to, `${invoiceNumber} from ${BUSINESS_LEGAL_NAME} — ${formatCurrency(balanceDue)}`, html);
 }
