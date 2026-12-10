@@ -1,9 +1,17 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { verifySessionToken, ADMIN_COOKIE_NAME } from "@/lib/auth";
-import { listOrders, getOrderItems, getInvoicesForOrders, getAnalyticsSummary } from "@/lib/db";
+import {
+  listOrders,
+  getOrderItems,
+  getInvoicesForOrders,
+  getAnalyticsSummary,
+  getAccountStats,
+  listUsers,
+} from "@/lib/db";
 import AdminOrdersTable from "@/components/AdminOrdersTable";
 import AdminAnalyticsPanel from "@/components/AdminAnalyticsPanel";
+import AdminAccountsPanel from "@/components/AdminAccountsPanel";
 import LogoutButton from "@/components/LogoutButton";
 
 export default async function AdminPage() {
@@ -13,7 +21,12 @@ export default async function AdminPage() {
     redirect("/adminportal/login");
   }
 
-  const [orders, summary] = await Promise.all([listOrders(), getAnalyticsSummary(30)]);
+  const [orders, summary, accountStats, accounts] = await Promise.all([
+    listOrders(),
+    getAnalyticsSummary(30),
+    getAccountStats(),
+    listUsers(),
+  ]);
   const invoices = await getInvoicesForOrders(orders.map((o) => o.id));
   const withItems = await Promise.all(
     orders.map(async (order) => ({
@@ -35,6 +48,13 @@ export default async function AdminPage() {
           Traffic & Activity (last 30 days)
         </h2>
         <AdminAnalyticsPanel summary={summary} />
+      </section>
+
+      <section className="mb-10">
+        <h2 className="text-sm font-semibold text-neutral-500 uppercase tracking-wide mb-3">
+          Customer Accounts
+        </h2>
+        <AdminAccountsPanel stats={accountStats} accounts={accounts} />
       </section>
 
       <section>

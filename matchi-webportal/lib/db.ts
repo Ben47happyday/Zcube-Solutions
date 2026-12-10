@@ -1,4 +1,5 @@
 import { Pool, types } from "pg";
+import { randomBytes } from "crypto";
 
 // pg returns NUMERIC columns as strings by default (to avoid silent
 // precision loss); this app's amounts fit safely in a JS number, so parse
@@ -41,6 +42,11 @@ async function ensureSchema(): Promise<void> {
           name TEXT NOT NULL,
           password_hash TEXT NOT NULL
         );
+
+        ALTER TABLE ${SCHEMA}.users ADD COLUMN IF NOT EXISTS company_name TEXT NOT NULL DEFAULT '';
+        ALTER TABLE ${SCHEMA}.users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT false;
+        ALTER TABLE ${SCHEMA}.users ADD COLUMN IF NOT EXISTS verification_token TEXT;
+        ALTER TABLE ${SCHEMA}.users ADD COLUMN IF NOT EXISTS verification_token_expires TIMESTAMPTZ;
 
         CREATE TABLE IF NOT EXISTS ${SCHEMA}.orders (
           id SERIAL PRIMARY KEY,
@@ -149,7 +155,20 @@ export type UserRecord = {
   email: string;
   name: string;
   password_hash: string;
+  company_name: string;
+  email_verified: boolean;
+  verification_token: string | null;
+  verification_token_expires: string | null;
 };
+
+const VERIFICATION_TOKEN_TTL_HOURS = 48;
+
+function newVerificationToken(): { token: string; expiresAt: Date } {
+  const token = randomBytes(32).toString("hex");
+  const expiresAt = new Date();
+  expiresAt.setHours(expiresAt.getHours() + VERIFICATION_TOKEN_TTL_HOURS);
+  return { token, expiresAt };
+}
 
 // Orders typically arrive and are produced within a few business days;
 // this is a simple fixed estimate shown to customers, not a live carrier quote.
@@ -284,16 +303,80 @@ export async function listOrdersForUser(userId: number): Promise<OrderRecord[]> 
 export async function createUser(
   email: string,
   name: string,
-  passwordHash: string
+  passwordHash: string,
+  companyName: string
 ): Promise<UserRecord> {
   await ensureSchema();
   const pool = getPool();
+  const { token, expiresAt } = newVerificationToken();
   const result = await pool.query(
-    `INSERT INTO ${SCHEMA}.users (email, name, password_hash)
-     VALUES ($1, $2, $3) RETURNING *`,
-    [email.toLowerCase(), name, passwordHash]
+    `INSERT INTO ${SCHEMA}.users
+       (email, name, password_hash, company_name, verification_token, verification_token_expires)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+    [email.toLowerCase(), name, passwordHash, companyName, token, expiresAt.toISOString()]
   );
   return result.rows[0] as UserRecord;
+}
+
+export async function regenerateVerificationToken(
+  userId: number
+): Promise<{ token: string } | null> {
+  await ensureSchema();
+  const pool = getPool();
+  const { token, expiresAt } = newVerificationToken();
+  const result = await pool.query(
+    `UPDATE ${SCHEMA}.users SET verification_token = $1, verification_token_expires = $2
+     WHERE id = $3 RETURNING id`,
+    [token, expiresAt.toISOString(), userId]
+  );
+  return result.rows[0] ? { token } : null;
+}
+
+export async function verifyEmailByToken(
+  token: string
+): Promise<"ok" | "expired" | "invalid"> {
+  await ensureSchema();
+  const pool = getPool();
+  const existing = await pool.query(
+    `SELECT id, verification_token_expires FROM ${SCHEMA}.users WHERE verification_token = $1`,
+    [token]
+  );
+  const row = existing.rows[0] as { id: number; verification_token_expires: string } | undefined;
+  if (!row) return "invalid";
+  if (new Date(row.verification_token_expires).getTime() < Date.now()) return "expired";
+
+  await pool.query(
+    `UPDATE ${SCHEMA}.users
+     SET email_verified = true, verification_token = NULL, verification_token_expires = NULL
+     WHERE id = $1`,
+    [row.id]
+  );
+  return "ok";
+}
+
+export async function listUsers(): Promise<
+  Pick<UserRecord, "id" | "created_at" | "email" | "name" | "company_name" | "email_verified">[]
+> {
+  await ensureSchema();
+  const pool = getPool();
+  const result = await pool.query(
+    `SELECT id, created_at, email, name, company_name, email_verified
+     FROM ${SCHEMA}.users ORDER BY created_at DESC`
+  );
+  return result.rows;
+}
+
+export async function getAccountStats(): Promise<{ total: number; verified: number }> {
+  await ensureSchema();
+  const pool = getPool();
+  const result = await pool.query(
+    `SELECT count(*)::int AS total, count(*) FILTER (WHERE email_verified)::int AS verified
+     FROM ${SCHEMA}.users`
+  );
+  return {
+    total: result.rows[0]?.total ?? 0,
+    verified: result.rows[0]?.verified ?? 0,
+  };
 }
 
 export async function getUserByEmail(email: string): Promise<UserRecord | null> {

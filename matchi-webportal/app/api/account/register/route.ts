@@ -1,23 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createUser, getUserByEmail } from "@/lib/db";
-import { hashPassword, makeUserSessionToken, USER_COOKIE_NAME } from "@/lib/auth";
-import { BASE_PATH } from "@/lib/basePath";
+import { hashPassword } from "@/lib/auth";
+import { sendVerificationEmail } from "@/lib/mailer";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
   const email = String(body.email || "").trim();
   const name = String(body.name || "").trim();
+  const companyName = String(body.companyName || "").trim();
   const password = String(body.password || "");
+  const confirmPassword = String(body.confirmPassword || "");
 
-  if (!email || !name || !password) {
+  if (!email || !name || !companyName || !password || !confirmPassword) {
     return NextResponse.json(
-      { error: "Name, email, and password are required." },
+      { error: "Name, company name, email, and password are required." },
       { status: 400 }
     );
   }
   if (password.length < 8) {
     return NextResponse.json(
       { error: "Password must be at least 8 characters." },
+      { status: 400 }
+    );
+  }
+  if (password !== confirmPassword) {
+    return NextResponse.json(
+      { error: "Passwords do not match." },
       { status: 400 }
     );
   }
@@ -30,15 +38,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const user = await createUser(email, name, hashPassword(password));
-  const token = makeUserSessionToken(user.id);
-  const res = NextResponse.json({ ok: true });
-  res.cookies.set(USER_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: BASE_PATH || "/",
-    maxAge: 60 * 60 * 24 * 30,
-  });
-  return res;
+  const user = await createUser(email, name, hashPassword(password), companyName);
+  if (user.verification_token) {
+    await sendVerificationEmail(user.email, user.name, user.verification_token);
+  }
+
+  return NextResponse.json({ ok: true, requiresVerification: true });
 }
