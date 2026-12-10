@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createUser, getUserByEmail } from "@/lib/db";
-import { hashPassword } from "@/lib/auth";
-import { sendVerificationEmail } from "@/lib/mailer";
+import {
+  hashPassword,
+  verifyEmailVerifiedToken,
+  makeUserSessionToken,
+  USER_COOKIE_NAME,
+} from "@/lib/auth";
+import { BASE_PATH } from "@/lib/basePath";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
@@ -10,6 +15,7 @@ export async function POST(req: NextRequest) {
   const companyName = String(body.companyName || "").trim();
   const password = String(body.password || "");
   const confirmPassword = String(body.confirmPassword || "");
+  const verifiedToken = String(body.verifiedToken || "");
 
   if (!email || !name || !companyName || !password || !confirmPassword) {
     return NextResponse.json(
@@ -30,6 +36,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // The account-creation endpoint itself enforces verification — a valid,
+  // unexpired proof that THIS email just passed the code-verification step
+  // (see /api/account/verify-code) is required, not just a UI-level gate.
+  if (!verifyEmailVerifiedToken(verifiedToken, email)) {
+    return NextResponse.json(
+      { error: "Please verify your email address first." },
+      { status: 403 }
+    );
+  }
+
   const existing = await getUserByEmail(email);
   if (existing) {
     return NextResponse.json(
@@ -39,9 +55,14 @@ export async function POST(req: NextRequest) {
   }
 
   const user = await createUser(email, name, hashPassword(password), companyName);
-  if (user.verification_token) {
-    await sendVerificationEmail(user.email, user.name, user.verification_token);
-  }
-
-  return NextResponse.json({ ok: true, requiresVerification: true });
+  const token = makeUserSessionToken(user.id);
+  const res = NextResponse.json({ ok: true });
+  res.cookies.set(USER_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: BASE_PATH || "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+  return res;
 }

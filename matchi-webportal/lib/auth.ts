@@ -70,6 +70,31 @@ export function verifyPassword(password: string, stored: string): boolean {
   }
 }
 
+// Proof that an email address just passed the registration verification-code
+// step, so the account-creation endpoint can require it without re-checking
+// the code itself (the code is single-use and already deleted by then).
+const EMAIL_VERIFIED_TOKEN_TTL_MS = 15 * 60 * 1000;
+
+export function makeEmailVerifiedToken(email: string): string {
+  const payload = `emailverified:${email.toLowerCase()}:${Date.now()}`;
+  return sign(payload, getSessionSecret());
+}
+
+export function verifyEmailVerifiedToken(
+  token: string | undefined | null,
+  email: string
+): boolean {
+  const value = verify(token, getSessionSecret());
+  if (!value) return false;
+  const parts = value.split(":");
+  if (parts[0] !== "emailverified") return false;
+  const [, tokenEmail, timestampRaw] = parts;
+  if (tokenEmail !== email.toLowerCase()) return false;
+  const timestamp = Number(timestampRaw);
+  if (!Number.isFinite(timestamp)) return false;
+  return Date.now() - timestamp <= EMAIL_VERIFIED_TOKEN_TTL_MS;
+}
+
 export function makeUserSessionToken(userId: number): string {
   const payload = `user:${userId}:${Date.now()}`;
   return sign(payload, getSessionSecret());

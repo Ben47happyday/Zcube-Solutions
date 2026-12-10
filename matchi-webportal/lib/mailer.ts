@@ -341,35 +341,27 @@ export async function sendInvoiceEmail(
   return sendMail(invoice.sent_to, `${invoiceNumber} from ${BUSINESS_LEGAL_NAME} — ${formatCurrency(balanceDue)}`, html);
 }
 
-export async function sendVerificationEmail(
+export async function sendVerificationCodeEmail(
   email: string,
-  name: string,
-  token: string
+  code: string
 ): Promise<{ sent: boolean; reason?: string }> {
-  const verifyUrl = `${SITE_URL}/api/account/verify?token=${encodeURIComponent(token)}`;
-
   const html = `
     <div style="font-family: Arial, sans-serif; max-width: 480px;">
       <img src="${LOGO_URL}" alt="${BUSINESS_LEGAL_NAME}" height="40" style="height:40px;width:auto;margin-bottom:16px;" />
-      <h2 style="margin-bottom:4px;">Verify your email</h2>
+      <h2 style="margin-bottom:4px;">Your verification code</h2>
       <p style="color:#555;">
-        Hi ${name}, thanks for creating a wholesale account with ${BUSINESS_LEGAL_NAME}.
-        Please confirm your email address to activate your account:
+        Use this code to verify your email and finish creating your
+        ${BUSINESS_LEGAL_NAME} wholesale account:
       </p>
-      <p style="margin:24px 0;">
-        <a href="${verifyUrl}" style="background:#171717;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;display:inline-block;">
-          Verify my email
-        </a>
+      <p style="margin:24px 0;font-size:32px;font-weight:bold;letter-spacing:8px;">
+        ${code}
       </p>
       <p style="color:#888;font-size:13px;">
-        This link expires in 48 hours. If the button doesn't work, copy and paste this URL:<br/>
-        <span style="word-break:break-all;">${verifyUrl}</span>
-      </p>
-      <p style="color:#888;font-size:13px;">
-        If you didn't create this account, you can safely ignore this email.
+        This code expires in 15 minutes. If you didn't request this, you can
+        safely ignore this email.
       </p>
     </div>
   `;
 
-  return sendMail(email, `Verify your email for ${BUSINESS_LEGAL_NAME} Wholesale`, html);
+  return sendMail(email, `${code} is your ${BUSINESS_LEGAL_NAME} verification code`, html);
 }

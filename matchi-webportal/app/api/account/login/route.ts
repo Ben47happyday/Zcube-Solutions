@@ -24,16 +24,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Incorrect email or password." }, { status: 401 });
   }
 
-  if (!user.email_verified) {
-    return NextResponse.json(
-      {
-        error: "Please verify your email address before logging in. Check your inbox for the verification link.",
-        unverified: true,
-      },
-      { status: 403 }
-    );
-  }
-
   const token = makeUserSessionToken(user.id);
   const res = NextResponse.json({ ok: true, name: user.name });
   res.cookies.set(USER_COOKIE_NAME, token, {
