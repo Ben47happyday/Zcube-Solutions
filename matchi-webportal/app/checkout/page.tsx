@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useCart } from "@/lib/cart-context";
 import { withBasePath } from "@/lib/basePath";
@@ -18,6 +18,21 @@ export default function CheckoutPage() {
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Pre-fill from the logged-in customer's account, if any — still just
+  // defaults, so the fields stay fully editable for this order. Guest
+  // checkout (no session) leaves everything blank, as before.
+  useEffect(() => {
+    fetch(withBasePath("/api/account/me"))
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data.authenticated) return;
+        setCompanyName(data.companyName || "");
+        setContactName(data.name || "");
+        setEmail(data.email || "");
+      })
+      .catch(() => {});
+  }, []);
 
   if (lines.length === 0) {
     return (
